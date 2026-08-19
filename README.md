@@ -16,7 +16,8 @@ budowania — pliki są serwowane 1:1, więc działa bezpośrednio na GitHub Pag
 | `SPACJA` (przytrzymaj i puść) | puls echa — długość przytrzymania ustala jego kształt |
 | mysz | kierunek wąskiego pulsu (bez myszy: kierunek biegu) |
 | `R` | restart poziomu |
-| `ENTER` | start / ponowna próba |
+| `ENTER` | start / następny poziom / ponowna próba |
+| `C` | kontynuacja od najdalej osiągniętego poziomu (ekran tytułowy) |
 
 **Trade-off pulsu** (widoczny na paskach `ZASIĘG` i `SZEROKOŚĆ`):
 
@@ -36,15 +37,51 @@ panoramowane w stereo „bicie serca" — to jedyne ostrzeżenie w ciemności.
   i po tym, że gaśnie odrobinę szybciej niż prawdziwe.
 - jasny cyjan, pulsujący co ~3 s — wyjście (własna, słaba latarnia)
 
-## Poziom MVP — „Sala Wahadeł"
+## Poziomy
 
-Trzy platformy na różnych wysokościach, jeden ruchomy pomost na wahadle i jedno
-fałszywe echo tuż przy wyjściu. Trasa: platforma startowa → platforma środkowa →
-wskok na pomost, gdy ten zatrzymuje się w lewym skrajnym punkcie → przejazd na
-prawo → skok na platformę wyjścia. Kusząca „półka" na lewo od wyjścia jest
-fałszywa.
+**1. SALA WAHADEŁ** — trzy platformy, wahadłowy pomost i jedno fałszywe echo tuż
+przy wyjściu. Trasa: platforma startowa → środkowa → wskok na pomost, gdy ten
+zatrzymuje się w lewym skrajnym punkcie → przejazd w prawo → skok na platformę
+wyjścia. Kusząca półka na lewo od wyjścia jest fałszywa.
 
-Przegrywasz, gdy spadniesz poza wieżę albo dotknie cię Nasłuchujący. `R` restartuje.
+**2. STUDNIA KROKÓW** — spirala wąskich platform pnąca się pod sufit. Bez
+fałszywych ech; uczy oszczędzania hałasu na długich odcinkach.
+
+**3. CHÓR FAŁSZYWYCH ECH** — cztery fałszywe platformy, dwóch Nasłuchujących.
+
+**4 i dalej** — wieża generuje się sama. Każdy poziom powstaje z ziarna
+(`seed`, widocznego w prawym górnym rogu), ma losową nazwę, coraz dłuższą trasę,
+więcej fałszywych ech (do 6) i do trzech Nasłuchujących, którzy z każdym poziomem
+są odrobinę szybsi. Echo gaśnie tym szybciej, im wyżej w wieży jesteś (2,6 s → 1,9 s).
+
+Postęp zapisuje się w `localStorage`, więc na ekranie tytułowym pojawia się
+`C — dalej, poziom N`. Przegrana cofa tylko do początku bieżącego poziomu (`R`).
+
+### Jak powstaje poziom i skąd wiadomo, że da się go przejść
+
+1. Generator prowadzi łańcuch platform od dołu w górę, losując przewyższenie,
+   przerwę i szerokość. Każde nowe ogniwo musi przejść dwa testy: model okna
+   lądowania (`canReach`) i **symulację lotu** (`traverse`) tą samą fizyką, którą
+   liczy `physics()` — łącznie z platformami, które mogą przechwycić skok po drodze.
+2. Do gotowego poziomu dokładane są fałszywe echa, wahadła i Nasłuchujący —
+   zawsze w miejscach, które nie kolidują z geometrią.
+3. Na koniec `validate()` robi przeszukiwanie wszerz po grafie platform
+   (połączenia statyczne symulowane, skrajne położenia wahadeł liczone
+   geometrycznie). Jeśli wyjście jest nieosiągalne, poziom jest odrzucany i
+   losowany od nowa (do 60 prób, potem prosty schodkowy plan awaryjny).
+
+Generowanie jednego poziomu zajmuje ok. 0,5 ms (maks. 3 ms), więc dzieje się to
+niezauważalnie przy wczytywaniu.
+
+## Parametry adresu (przydatne do testów)
+
+```
+index.html?poziom=12          # start od razu na 12. poziomie
+index.html?seed=42            # inne ziarno całej wieży
+index.html?seed=42&poziom=7   # konkretny, powtarzalny poziom
+```
+
+Ten sam `seed` zawsze daje te same poziomy — można się nimi wymieniać.
 
 ## Uruchomienie lokalne
 
@@ -84,7 +121,7 @@ Uwagi:
 ```
 index.html   # kanwa 960×540 + pasek podpowiedzi
 style.css    # czarne tło, wyśrodkowanie, skalowanie
-game.js      # cała gra: pętla, fizyka, echo, dźwięk, wróg, HUD, ekrany
+game.js      # cała gra: pętla, fizyka, echo, dźwięk, wrogowie, generator poziomów, HUD
 .nojekyll    # wyłącza Jekyll na GitHub Pages
 ```
 
@@ -98,7 +135,8 @@ game.js      # cała gra: pętla, fizyka, echo, dźwięk, wróg, HUD, ekrany
   robi się coraz mniej pewna.
 - **Ruchomy pomost i lina** mają próbki w lokalnym układzie współrzędnych,
   transformowane przy rysowaniu — odsłonięty kontur wędruje razem z pomostem.
-- **Pomost jest jednokierunkowy** (wskakuje się na niego od dołu).
+- **Wszystkie platformy są jednokierunkowe** (wskakuje się na nie od dołu,
+  bez uderzania głową w spód) — dzięki temu generator może stawiać je piętrowo.
 - **Fałszywe echa** to zwykłe platformy z flagą `fake: true` w `LEVEL.statics`:
   są pomijane przy kolizjach, a przy rysowaniu dostają czerwony odcień i
   opóźnienie `FAKE_DELAY`. W pełnej grze wystarczy nie ustawiać tej flagi na
@@ -108,6 +146,8 @@ game.js      # cała gra: pętla, fizyka, echo, dźwięk, wróg, HUD, ekrany
 
 ## Dalsze kroki
 
-Kolejne poziomy dodaje się przez rozbudowę obiektu `LEVEL` w `game.js`
-(`statics`, `pend`, `exit`, `enemyHome`) — wystarczy zamienić go na tablicę
-poziomów i przełączać po wygranej.
+Ręczne poziomy siedzą w tablicy `HAND` w `game.js` (`statics`, `pends`, `exit`,
+`enemies`, `startIdx`, `goalIdx`) — dopisanie czwartego to dodanie jednego wpisu;
+generator przejmuje pałeczkę dopiero za ostatnim ręcznym poziomem. Parametry
+trudności generatora (długość trasy, liczba fałszywych ech, wahadeł i wrogów)
+są zebrane w `tryGenerate()`.
